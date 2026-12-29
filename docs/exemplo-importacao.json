@@ -1,0 +1,33 @@
+{
+  "boards": ["Lattes", "Dissertações"],
+  "cards": [
+    {
+      "title": "Lattes da Fulana",
+      "description": "Atualizar o currículo até o fim do mês.",
+      "priority": "alta",
+      "labels": ["currículo"],
+      "linked_board": "Lattes",
+      "items": [
+        "Cadastrar artigos novos",
+        {"title": "Conferir formação", "done": true},
+        {
+          "title": "Pedir certificados antigos",
+          "column": "aguardando",
+          "due": "2030-01-31",
+          "assignee": "Fulana",
+          "items": ["Certificado do curso A", {"title": "Certificado do curso B", "done": true}]
+        }
+      ]
+    },
+    {
+      "title": "Lattes do Beltrano",
+      "linked_board": "Lattes",
+      "items": ["Cadastrar artigos novos"]
+    },
+    {
+      "title": "Organizar a sala",
+      "column": "a_fazer",
+      "items": ["Separar papéis", {"title": "Comprar caixas", "done": true}]
+    }
+  ]
+}
