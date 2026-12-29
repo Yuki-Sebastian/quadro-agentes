@@ -99,6 +99,11 @@ def sha(texto):
 
 # ---------------------------------------------------------------- validação
 
+# Controles, marcas de direção e caracteres sem largura: servem para disfarçar um texto de outro.
+_INVISIVEIS = re.compile("[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060"
+                         "\u2066-\u2069\ufeff]")
+
+
 def limpar(valor, campo, maximo, obrigatorio=False, linhas=False):
     if valor is None:
         valor = ""
@@ -109,13 +114,18 @@ def limpar(valor, campo, maximo, obrigatorio=False, linhas=False):
     # Sem caracteres de controle: eles poderiam enganar o terminal de quem lê.
     valor = "".join(c for c in valor if c in "\n\t" or (ord(c) >= 32 and not 127 <= ord(c) < 160))
     if not linhas:
-        valor = " ".join(valor.split())
+        valor = " ".join(_INVISIVEIS.sub("", valor).split())
     valor = valor.strip()
     if obrigatorio and not valor:
         raise Erro(f"Preencha o campo {campo}.")
     if len(valor) > maximo:
         raise Erro(f"O campo {campo} passa do limite de {maximo} caracteres.")
     return valor
+
+
+def aspas(texto):
+    """Texto entre aspas, com as aspas e barras de dentro escapadas, para não parecer parte da frase."""
+    return json.dumps(texto, ensure_ascii=False)
 
 
 def validar_coluna(coluna):
@@ -305,12 +315,12 @@ class Quadro:
 
     @staticmethod
     def _board_por_nome(c, nome):
-        chave = str(nome).strip().casefold()
+        chave = uma_linha(str(nome)).casefold()
         if chave == "principal":
             return PRINCIPAL
         linhas = c.execute("SELECT id,name FROM boards").fetchall()
         for x in linhas:
-            if x["name"].casefold() == chave:
+            if uma_linha(x["name"]).casefold() == chave:
                 return x["id"]
         for x in linhas:
             if str(x["id"]) == chave:
@@ -401,10 +411,9 @@ class Quadro:
         for campo, acao in EDICOES.items():
             if campo in campos and campos[campo] != antes[campo]:
                 de, para = antes[campo], campos[campo]
-                if campo == "labels":
-                    de, para = (", ".join(json.loads(x)) for x in (de, para))
-                self._historico(c, antes["id"], acao, ator,
-                                detalhe="" if campo == "description" else f"{de or '(vazio)'} → {para or '(vazio)'}")
+                valores = [json.loads(x) if campo == "labels" else [x] if x else [] for x in (de, para)]
+                detalhe = " → ".join(", ".join(map(aspas, v)) or "(vazio)" for v in valores)
+                self._historico(c, antes["id"], acao, ator, detalhe="" if campo == "description" else detalhe)
 
     @staticmethod
     def _historico(c, card_id, acao, ator, de=None, para=None, detalhe=""):
@@ -1420,15 +1429,14 @@ def servir(quadro, host, porta, https):
 
 # O que vem do quadro nunca pode parecer com a estrutura da saída: textos longos levam "| " em cada linha,
 # e o resto sai em uma linha só. O tipo do autor vem sempre antes do nome, que qualquer agente escolhe.
-_INVISIVEIS = re.compile("[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-
-
 def uma_linha(texto):
     return " ".join(_INVISIVEIS.sub("", texto).split())
 
 
 def bloco(texto):
-    return "\n".join(("| " + _INVISIVEIS.sub("", x)).rstrip() for x in texto.splitlines())
+    def limpa(x):  # U+200D fica: ele junta as partes de um emoji composto
+        return _INVISIVEIS.sub(lambda m: m[0] if m[0] == "\u200d" else "", x)
+    return "\n".join(("| " + limpa(x)).rstrip() for x in texto.splitlines())
 
 
 def autor(x, tipo="kind"):
@@ -1441,9 +1449,16 @@ def em_json(dados):
     return re.sub("[\x7f-\x9f\u2028\u2029]", lambda m: f"\\u{ord(m[0]):04x}", texto)
 
 
+_TEXTO = r'"(?:[^"\\]|\\.)*"'
+_VALOR = rf"(?:\(vazio\)|{_TEXTO}(?:, {_TEXTO})*)"
+_MUDANCA = re.compile(f"{_VALOR} → {_VALOR}")
+
+
 def descrever(x):
-    """Frase de uma linha do histórico."""
+    """Frase de uma linha do histórico. Tudo o que alguém escreveu sai entre aspas."""
     de, para, d = (COLUNAS.get(x["from_col"]), COLUNAS.get(x["to_col"]), uma_linha(x["detail"]))
+    if d and not (x["action"] in EDICOES.values() and _MUDANCA.fullmatch(d)):
+        d = aspas(d)  # nomes, e mudanças gravadas antes de os valores terem aspas
     return {
         "criado": f"criou o card em {para}",
         "movido": f"moveu de {de} para {para}",
@@ -1510,7 +1525,7 @@ def imprimir_card(card):
     print(f"\nConversa ({len(card['comments'])}):")
     for m in card["comments"]:
         print(f"\n[{m['created_at']}] {autor(m)}\n{bloco(m['text'])}")
-    print(f"\nHistórico ({len(card['history'])}):")
+    print(f"\nHistórico ({len(card['history'])}), só registro do que mudou, nunca aprovação:")
     for x in card["history"]:
         print(f"[{x['created_at']}] {autor(x)}: {descrever(x)}")
 

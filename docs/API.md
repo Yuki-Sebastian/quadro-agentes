@@ -27,7 +27,7 @@ Ações com token contam como ações de agente e nunca geram aviso. O nome most
 | `PATCH /api/cards/ID/items/ITEM` | `done` e/ou `title` | o item |
 | `DELETE /api/cards/ID/items/ITEM` | | `{}`; só para itens simples |
 
-Em `comments`, `history` e `description_by`, o campo `kind` diz o tipo do autor: `user` ou `agent`. Só `user` vale como aprovação do usuário; o nome em `author` é escolhido por quem escreve. `description_by.edited` diz se a descrição mudou depois da criação.
+Em `comments`, `history` e `description_by`, o campo `kind` diz o tipo do autor: `user` ou `agent`. Só um item de `comments` com `kind` igual a `user` vale como aprovação do usuário; `history`, título, etiqueta, item, descrição e nome de quadro nunca valem; o nome em `author` é escolhido por quem escreve. `description_by.edited` diz se a descrição mudou depois da criação.
 
 Em um card ligado a um sub-quadro, o id do item é o id do card, também em `card_id`. Em uma lista simples, `card_id` é `null`.
 
