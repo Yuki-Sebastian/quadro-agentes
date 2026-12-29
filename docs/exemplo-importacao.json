@@ -1,28 +1,28 @@
 {
-  "boards": ["Lattes", "Dissertações"],
+  "boards": ["Site", "Reforma"],
   "cards": [
     {
-      "title": "Lattes da Fulana",
-      "description": "Atualizar o currículo até o fim do mês.",
+      "title": "Site da padaria",
+      "description": "Publicar a versão nova até o fim do mês.",
       "priority": "alta",
-      "labels": ["currículo"],
-      "linked_board": "Lattes",
+      "labels": ["cliente"],
+      "linked_board": "Site",
       "items": [
-        "Cadastrar artigos novos",
-        {"title": "Conferir formação", "done": true},
+        "Escrever a página de contato",
+        {"title": "Conferir os preços", "done": true},
         {
-          "title": "Pedir certificados antigos",
+          "title": "Pedir as fotos novas",
           "column": "aguardando",
           "due": "2030-01-31",
           "assignee": "Fulana",
-          "items": ["Certificado do curso A", {"title": "Certificado do curso B", "done": true}]
+          "items": ["Foto da fachada", {"title": "Foto do balcão", "done": true}]
         }
       ]
     },
     {
-      "title": "Lattes do Beltrano",
-      "linked_board": "Lattes",
-      "items": ["Cadastrar artigos novos"]
+      "title": "Reforma da cozinha",
+      "linked_board": "Reforma",
+      "items": ["Escolher o piso"]
     },
     {
       "title": "Organizar a sala",

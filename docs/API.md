@@ -9,7 +9,7 @@ Authorization: Bearer qa_...
 Content-Type: application/json
 ```
 
-Ações com token contam como ações de agente e nunca geram aviso. O nome mostrado é o do token; o campo opcional `as` troca o nome. Erros vêm como `{"error": "mensagem"}` com o código HTTP correspondente. O corpo de um pedido tem limite de 256 KB.
+Ações com token contam como ações de agente e nunca geram aviso. O nome mostrado é o do token; o campo opcional `as` troca o nome. Erros vêm como `{"error": "mensagem"}` com o código HTTP correspondente. O corpo de um pedido tem limite de 256 KB e precisa de um só `Content-Length`; `Transfer-Encoding` e corpo em `GET` são recusados.
 
 | Pedido | Corpo | Resposta |
 |---|---|---|
@@ -17,7 +17,7 @@ Ações com token contam como ações de agente e nunca geram aviso. O nome most
 | `POST /api/boards` | `name` | o quadro |
 | `GET /api/cards?board=1&column=fazendo&parent=3&archived=1` | | `{"cards": [...]}`; todos os filtros são opcionais e `board` vale 1, o principal |
 | `POST /api/cards` | `title`, e opcionais `description`, `column`, `priority`, `due`, `labels`, `assignee`, `board_id`, `parent_card_id` | o card |
-| `GET /api/cards/ID` | | o card com `items`, `comments` e `history` |
+| `GET /api/cards/ID` | | o card com `items`, `comments`, `history` e `description_by` |
 | `PATCH /api/cards/ID` | os campos a mudar: `title`, `description`, `priority`, `due`, `labels`, `assignee`, `parent_card_id` | o card |
 | `POST /api/cards/ID/move` | `column`, e opcional `before_id` (o card que fica logo abaixo) | o card |
 | `POST /api/cards/ID/comments` | `text` | o card |
@@ -26,6 +26,8 @@ Ações com token contam como ações de agente e nunca geram aviso. O nome most
 | `POST /api/cards/ID/items` | `title`, ou `titles` com uma lista | `{"items": [...]}` com os novos |
 | `PATCH /api/cards/ID/items/ITEM` | `done` e/ou `title` | o item |
 | `DELETE /api/cards/ID/items/ITEM` | | `{}`; só para itens simples |
+
+Em `comments`, `history` e `description_by`, o campo `kind` diz o tipo do autor: `user` ou `agent`. Só `user` vale como aprovação do usuário; o nome em `author` é escolhido por quem escreve. `description_by.edited` diz se a descrição mudou depois da criação.
 
 Em um card ligado a um sub-quadro, o id do item é o id do card, também em `card_id`. Em uma lista simples, `card_id` é `null`.
 

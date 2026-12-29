@@ -56,6 +56,7 @@
     <section class="painel">
       <h2>Conexão com os agentes</h2>
       <p class="suave">Quando você manda um card ou comenta, o quadro avisa este endereço. No OpenBot, a URL e o segredo ficam nas configurações da rotina com webhook.</p>
+      <p id="sem-webhook" class="aviso" hidden>Nenhum webhook está configurado: os agentes não recebem avisos.</p>
       <form id="form-conexao">
         <label>URL do webhook
           <input name="webhook_url" type="url" maxlength="2000" autocomplete="off" placeholder="https://"></label>
@@ -95,6 +96,7 @@
         <label>Senha atual <input name="current" type="password" required autocomplete="current-password"></label>
         <label>Senha nova <input name="new" type="password" required minlength="10" maxlength="200" autocomplete="new-password"></label>
         <p class="suave dica">Mínimo de 10 caracteres. Trocar a senha desconecta os outros aparelhos.</p>
+        <label class="marcar"><input name="revoke_tokens" type="checkbox"> Revogar também todos os tokens de agentes</label>
         <p class="erro" role="alert" hidden></p>
         <div class="linha"><button>Trocar senha</button><button type="button" id="btn-sair">Sair</button></div>
       </form>
@@ -109,6 +111,7 @@
       <p id="card-origem" class="origem" hidden></p>
       <label>Título <input name="title" required maxlength="200" autocomplete="off"></label>
       <label>Descrição <textarea name="description" rows="5" maxlength="20000" placeholder="O que precisa ser feito e como saber que ficou pronto"></textarea></label>
+      <p id="descricao-por" class="suave dica so-aberto" hidden></p>
       <div class="grade">
         <label>Prioridade <select name="priority"><option value="baixa">Baixa</option><option value="media">Média</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></label>
         <label>Prazo <input name="due" type="date"></label>
@@ -152,7 +155,7 @@
         <label class="oculto" for="comentario">Seu comentário</label>
         <textarea id="comentario" name="text" rows="3" maxlength="20000" required placeholder="Escreva para os agentes"></textarea>
         <p class="erro" role="alert" hidden></p>
-        <div class="linha"><button class="principal">Comentar</button><span class="suave dica">Seu comentário avisa os agentes.</span></div>
+        <div class="linha"><button class="principal">Comentar</button><span class="suave dica" id="comentario-dica"></span></div>
       </form>
       <details><summary>Histórico</summary><ol id="historico" class="historico"></ol></details>
     </div>
@@ -169,7 +172,7 @@
   <ul id="lista-quadros" class="entregas"></ul>
   <div class="rodape so-estreito"><button type="button" id="btn-arquivados-2">Cards arquivados deste quadro</button></div>
   <form id="form-quadro" class="linha rodape">
-    <label class="cresce">Novo sub-quadro <input name="name" required maxlength="60" autocomplete="off" placeholder="Ex.: Dissertações"></label>
+    <label class="cresce">Novo sub-quadro <input name="name" required maxlength="60" autocomplete="off" placeholder="Ex.: Reforma"></label>
     <button class="principal">Criar quadro</button>
     <p class="erro" role="alert" hidden></p>
   </form>

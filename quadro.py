@@ -52,6 +52,8 @@ LOGIN_FALHAS, LOGIN_JANELA = 5, 300
 ESPERAS = (5, 15, 60, 300, 900, 3600, 10800)
 TEMPO_LIMITE = 15
 COOKIE = "quadro_sessao"
+# Campo do card -> nome da edição no histórico.
+EDICOES = {"title": "titulo", "description": "descricao", "due": "prazo", "priority": "prioridade", "labels": "etiquetas"}
 
 # tipo: "user" ou "agent"
 Ator = namedtuple("Ator", "tipo nome")
@@ -102,7 +104,8 @@ def limpar(valor, campo, maximo, obrigatorio=False, linhas=False):
         valor = ""
     if not isinstance(valor, str):
         raise Erro(f"O campo {campo} precisa ser texto.")
-    valor = valor.encode("utf-8", "replace").decode("utf-8").replace("\r\n", "\n")
+    valor = valor.encode("utf-8", "replace").decode("utf-8")
+    valor = re.sub("\r\n|[\r\v\f\x1c-\x1e\x85\u2028\u2029]", "\n", valor)  # uma só quebra de linha
     # Sem caracteres de controle: eles poderiam enganar o terminal de quem lê.
     valor = "".join(c for c in valor if c in "\n\t" or (ord(c) >= 32 and not 127 <= ord(c) < 160))
     if not linhas:
@@ -389,6 +392,21 @@ class Quadro:
         return linha
 
     @staticmethod
+    def _com_entrega(card, entrega):
+        """Junta à resposta o aviso que a ação criou, se criou, para a tela acompanhar a entrega."""
+        return {**card, "delivery": entrega} if entrega else card
+
+    def _registrar_edicoes(self, c, ator, antes, campos):
+        """Uma linha no histórico por campo mudado, com o valor de antes e o de agora."""
+        for campo, acao in EDICOES.items():
+            if campo in campos and campos[campo] != antes[campo]:
+                de, para = antes[campo], campos[campo]
+                if campo == "labels":
+                    de, para = (", ".join(json.loads(x)) for x in (de, para))
+                self._historico(c, antes["id"], acao, ator,
+                                detalhe="" if campo == "description" else f"{de or '(vazio)'} → {para or '(vazio)'}")
+
+    @staticmethod
     def _historico(c, card_id, acao, ator, de=None, para=None, detalhe=""):
         c.execute("INSERT INTO history(card_id,action,from_col,to_col,detail,author,kind,created_at) "
                   "VALUES(?,?,?,?,?,?,?,?)",
@@ -437,6 +455,12 @@ class Quadro:
             card["history"] = [dict(x) for x in c.execute(
                 "SELECT action,from_col,to_col,detail,author,kind,created_at FROM history "
                 "WHERE card_id=? ORDER BY id", (card_id,))]
+            edicao = next((x for x in reversed(card["history"]) if x["action"] == EDICOES["description"]), None)
+            card["description_by"] = {
+                "author": edicao["author"] if edicao else card["author"],
+                "kind": edicao["kind"] if edicao else card["author_kind"],
+                "created_at": edicao["created_at"] if edicao else card["created_at"],
+                "edited": bool(edicao)}
         return card
 
     def _conferir_pai(self, c, ator, pai_id, board):
@@ -491,6 +515,7 @@ class Quadro:
                       (*campos.values(), agora_iso(), card_id))
             if campos.get("assignee", antes["assignee"]) != antes["assignee"]:
                 self._historico(c, card_id, "responsavel", ator, detalhe=campos["assignee"])
+            self._registrar_edicoes(c, ator, antes, campos)
         return self.mostrar(card_id)
 
     def _mover(self, c, ator, card, coluna, antes_de=None):
@@ -510,12 +535,13 @@ class Quadro:
     def mover(self, ator, card_id, coluna, antes_de=None):
         """Move o card. `antes_de` é o card que fica logo abaixo; sem ele, vai para o fim."""
         validar_coluna(coluna)
+        entrega = None
         with self.gravar() as c:
             card = self._card(c, card_id, ativo=True)
             if self._mover(c, ator, card, coluna, antes_de) and coluna == "a_fazer":
-                self._avisar(c, "card.ready", ator, card)
+                entrega = self._avisar(c, "card.ready", ator, card)
         self.acordar.set()
-        return self.mostrar(card_id)
+        return self._com_entrega(self.mostrar(card_id), entrega)
 
     def mandar(self, ator, card_id):
         """Botão "Mandar para os agentes": avisa mesmo se o card já está em A fazer."""
@@ -523,9 +549,9 @@ class Quadro:
             card = self._card(c, card_id, ativo=True)
             if not self._mover(c, ator, card, "a_fazer"):
                 self._historico(c, card_id, "enviado", ator)
-            self._avisar(c, "card.ready", ator, card)
+            entrega = self._avisar(c, "card.ready", ator, card)
         self.acordar.set()
-        return self.mostrar(card_id)
+        return self._com_entrega(self.mostrar(card_id), entrega)
 
     def comentar(self, ator, card_id, texto):
         texto = limpar(texto, "comentário", MAX_TEXTO, obrigatorio=True, linhas=True)
@@ -534,9 +560,9 @@ class Quadro:
             c.execute("INSERT INTO comments(card_id,author,kind,text,created_at) VALUES(?,?,?,?,?)",
                       (card_id, ator.nome, ator.tipo, texto, agora_iso()))
             c.execute("UPDATE cards SET updated_at=? WHERE id=?", (agora_iso(), card_id))
-            self._avisar(c, "comment.created", ator, card)
+            entrega = self._avisar(c, "comment.created", ator, card)
         self.acordar.set()
-        return self.mostrar(card_id)
+        return self._com_entrega(self.mostrar(card_id), entrega)
 
     def arquivar(self, ator, card_id, arquivado):
         with self.gravar() as c:
@@ -605,7 +631,9 @@ class Quadro:
             if titulo is not None:
                 titulo = limpar(titulo, "item", MAX_TITULO, obrigatorio=True)
                 if item["card_id"]:
+                    antes = self._card(c, item_id, ativo=True)
                     c.execute("UPDATE cards SET title=?, updated_at=? WHERE id=?", (titulo, agora_iso(), item_id))
+                    self._registrar_edicoes(c, ator, antes, {"title": titulo})
                 else:
                     c.execute("UPDATE items SET text=? WHERE id=?", (titulo, item_id))
             if feito is not None and not isinstance(feito, bool):
@@ -694,6 +722,7 @@ class Quadro:
 
     # ---- avisos (webhook)
     def _avisar(self, c, tipo, ator, card=None):
+        """Põe o aviso na fila. Devolve {id, status}, ou None quando a ação não avisa."""
         if ator.tipo != "user":
             return  # ação de agente nunca avisa: é isto que impede o laço
         corpo = json.dumps({"type": tipo, "occurredAt": agora_iso(),
@@ -705,20 +734,21 @@ class Quadro:
                            ensure_ascii=False, separators=(",", ":")).encode()
         pronto = self._cfg(c, "webhook_url") and self._cfg(c, "webhook_secret")
         t = agora_iso()
-        c.execute("INSERT INTO deliveries(delivery_id,type,card_id,body,status,error,next_at,created_at,updated_at) "
+        novo = c.execute(
+                  "INSERT INTO deliveries(delivery_id,type,card_id,body,status,error,next_at,created_at,updated_at) "
                   "VALUES(?,?,?,?,?,?,?,?,?)",
                   ("evt-" + uuid.uuid4().hex, tipo, card["id"] if card else None, corpo, "pending" if pronto else "failed",
                    "" if pronto else "A conexão com os agentes não está configurada. "
-                                     "Preencha a URL e o segredo e clique em Reenviar.", time.time(), t, t))
+                                     "Preencha a URL e o segredo e clique em Reenviar.", time.time(), t, t)).lastrowid
         # Guarda as 1000 entregas mais novas; as que ainda esperam ficam sempre.
         c.execute("DELETE FROM deliveries WHERE status<>'pending' AND id<=(SELECT MAX(id) FROM deliveries)-1000")
+        return {"id": novo, "status": "pending" if pronto else "failed"}
 
     def testar_webhook(self, ator):
         with self.gravar() as c:
             if not (self._cfg(c, "webhook_url") and self._cfg(c, "webhook_secret")):
                 raise Erro("Salve a URL e o segredo antes de testar.")
-            self._avisar(c, "test.ping", ator)
-            nova = c.execute("SELECT MAX(id) FROM deliveries").fetchone()[0]
+            nova = self._avisar(c, "test.ping", ator)["id"]
         self.acordar.set()
         return nova
 
@@ -742,8 +772,11 @@ class Quadro:
                 "SELECT id,delivery_id,type,card_id,status,attempts,next_at,http_status,error,created_at,updated_at "
                 "FROM deliveries ORDER BY id DESC LIMIT ?", (limite,))]
 
-    def ultima_entrega_falhou(self):
+    def problema_de_entrega(self):
+        """Há aviso tentando de novo depois de um erro, ou o último que terminou falhou."""
         with self.ler() as c:
+            if c.execute("SELECT 1 FROM deliveries WHERE status='pending' AND error<>'' LIMIT 1").fetchone():
+                return True
             linha = c.execute("SELECT status FROM deliveries WHERE status<>'pending' "
                               "ORDER BY updated_at DESC, id DESC LIMIT 1").fetchone()
         return bool(linha) and linha[0] == "failed"
@@ -860,19 +893,25 @@ class Quadro:
         with self.gravar(rev=False) as c:
             c.execute("DELETE FROM sessions WHERE token_hash=?", (sha(token),))
 
-    def trocar_senha(self, atual, nova):
+    def trocar_senha(self, atual, nova, revogar_tokens=False):
+        if not isinstance(revogar_tokens, bool):
+            raise Erro("O campo revoke_tokens precisa ser true ou false.")
         if not conferir_senha(atual, self.cfg("password")):
             raise Erro("A senha atual está incorreta.", 403)
         cifrada = hash_senha(nova)
         with self.gravar(rev=False) as c:
             self._set(c, "password", cifrada)
             c.execute("DELETE FROM sessions")  # derruba todos os outros aparelhos
+            if revogar_tokens:
+                c.execute("DELETE FROM tokens")
 
     def esquecer_senha(self):
+        """Apaga a senha, as sessões e os tokens. Devolve (código novo, quantos tokens caíram)."""
         with self.gravar(rev=False) as c:
             c.execute("DELETE FROM config WHERE chave='password'")
             c.execute("DELETE FROM sessions")
-        return self.novo_codigo()
+            revogados = c.execute("DELETE FROM tokens").rowcount
+        return self.novo_codigo(), revogados
 
     def criar_token(self, nome):
         nome = limpar(nome, "nome do agente", MAX_NOME, obrigatorio=True)
@@ -1063,6 +1102,8 @@ class Pedido(BaseHTTPRequestHandler):
     def tratar(self):
         self.corpo_lido = False
         try:
+            self.tamanho = self.conferir_corpo()
+            self.corpo_lido = self.tamanho == 0
             caminho, _, consulta = self.path.partition("?")
             if self.command == "GET" and caminho in ARQUIVOS:
                 nome, tipo = ARQUIVOS[caminho]
@@ -1089,20 +1130,28 @@ class Pedido(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = tratar
 
     def falhar(self, codigo, corpo, cabecalhos=()):
-        if self.command != "GET" and not self.corpo_lido:
+        if not self.corpo_lido:
             self.close_connection = True  # sobrou corpo na conexão: não dá para reaproveitar
         self.responder(codigo, corpo, cabecalhos=cabecalhos)
 
-    def ler_corpo(self):
-        if self.headers.get("Transfer-Encoding"):
+    def conferir_corpo(self):
+        """Tamanho do corpo. Na dúvida, recusa e fecha: bytes que sobram na conexão virariam outro pedido."""
+        if self.headers.defects or self.headers.get_payload():  # uma linha torta esconde os cabeçalhos seguintes
+            raise Erro("Cabeçalhos inválidos.")
+        if self.headers.get_all("Transfer-Encoding"):
             raise Erro("Envie o cabeçalho Content-Length.", 411)
-        tamanho = self.headers.get("Content-Length", "0")
-        if not re.fullmatch(r"\d{1,12}", tamanho, re.ASCII):
+        tamanhos = self.headers.get_all("Content-Length") or ["0"]
+        if len(tamanhos) > 1 or not re.fullmatch(r"\d{1,12}", tamanhos[0], re.ASCII):
             raise Erro("Content-Length inválido.")
-        tamanho = int(tamanho)
-        if tamanho > MAX_CORPO:
+        tamanho = int(tamanhos[0])
+        if tamanho and self.command == "GET":
+            raise Erro("Um pedido GET não pode ter corpo.")
+        return tamanho
+
+    def ler_corpo(self):
+        if self.tamanho > MAX_CORPO:
             raise Erro(f"O pedido passa do limite de {MAX_CORPO // 1024} KB.", 413)
-        bruto = self.rfile.read(tamanho)
+        bruto = self.rfile.read(self.tamanho)
         self.corpo_lido = True
         if not bruto:
             return {}
@@ -1190,7 +1239,7 @@ class Pedido(BaseHTTPRequestHandler):
 
     def r_senha(self, d):
         q = self.server.quadro
-        self._com_limite(lambda: q.trocar_senha(d.get("current"), d.get("new")))
+        self._com_limite(lambda: q.trocar_senha(d.get("current"), d.get("new"), d.get("revoke_tokens", False)))
         return self._logado(q.nova_sessao())
 
     # ---- quadro
@@ -1204,7 +1253,7 @@ class Pedido(BaseHTTPRequestHandler):
                      "boards": q.quadros(), "parents": q.ligados(board),
                      "columns": [{"id": k, "name": v} for k, v in COLUNAS.items()],
                      "connected": bool(ajustes["webhook_url"] and ajustes["webhook_secret_saved"]),
-                     "delivery_problem": q.ultima_entrega_falhou(), "user_name": ajustes["user_name"]}
+                     "delivery_problem": q.problema_de_entrega(), "user_name": ajustes["user_name"]}
 
     def numero(self, nome, padrao=None):
         valor = self.consulta.get(nome)
@@ -1369,10 +1418,52 @@ def servir(quadro, host, porta, https):
 
 # ---------------------------------------------------------------- linha de comando
 
+# O que vem do quadro nunca pode parecer com a estrutura da saída: textos longos levam "| " em cada linha,
+# e o resto sai em uma linha só. O tipo do autor vem sempre antes do nome, que qualquer agente escolhe.
+_INVISIVEIS = re.compile("[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def uma_linha(texto):
+    return " ".join(_INVISIVEIS.sub("", texto).split())
+
+
+def bloco(texto):
+    return "\n".join(("| " + _INVISIVEIS.sub("", x)).rstrip() for x in texto.splitlines())
+
+
+def autor(x, tipo="kind"):
+    return f"{'USUÁRIO' if x[tipo] == 'user' else 'AGENTE'} | {uma_linha(x['author'])}"
+
+
+def em_json(dados):
+    """JSON legível em que nem os separadores de linha Unicode quebram a linha."""
+    texto = json.dumps(dados, ensure_ascii=False, indent=2)
+    return re.sub("[\x7f-\x9f\u2028\u2029]", lambda m: f"\\u{ord(m[0]):04x}", texto)
+
+
+def descrever(x):
+    """Frase de uma linha do histórico."""
+    de, para, d = (COLUNAS.get(x["from_col"]), COLUNAS.get(x["to_col"]), uma_linha(x["detail"]))
+    return {
+        "criado": f"criou o card em {para}",
+        "movido": f"moveu de {de} para {para}",
+        "enviado": "mandou para os agentes de novo",
+        "responsavel": f"definiu o responsável: {d}" if d else "tirou o responsável",
+        "ligado": f"ligou ao quadro: {d}" if d else "desligou do sub-quadro",
+        "arquivado": "arquivou o card",
+        "restaurado": "restaurou o card",
+        "titulo": f"mudou o título: {d}",
+        "descricao": "mudou a descrição",
+        "prazo": f"mudou o prazo: {d}",
+        "prioridade": f"mudou a prioridade: {d}",
+        "etiquetas": f"mudou as etiquetas: {d}",
+    }[x["action"]]
+
+
 def imprimir_itens(itens):
     for x in itens:
-        extra = f"  [{x['column']}]" + (f"  ({x['assignee']})" if x["assignee"] else "") if x["card_id"] else ""
-        print(f"[{'x' if x['done'] else ' '}] {x['id']}  {x['title']}{extra}")
+        extra = f"  [{x['column']}]" + (f"  ({uma_linha(x['assignee'])})" if x["assignee"] else "") if x["card_id"] else ""
+        print(f"[{'x' if x['done'] else ' '}] {x['id']}  {uma_linha(x['title'])}{extra}")
 
 
 def ler_importacao(caminho):
@@ -1393,24 +1484,35 @@ def ler_importacao(caminho):
 
 
 def imprimir_card(card):
-    print(f"Card #{card['id']}: {card['title']}")
-    print(f"Quadro: {card['board_name']} ({card['board_id']})")
+    print(f"Card #{card['id']}: {uma_linha(card['title'])}")
+    print(f"Quadro: {uma_linha(card['board_name'])} ({card['board_id']})")
     if card["parent_card_id"]:
-        print(f"Card principal: #{card['parent_card_id']} {card['parent_title']}")
+        print(f"Card principal: #{card['parent_card_id']} {uma_linha(card['parent_title'])}")
     print(f"Coluna: {card['column']} ({COLUNAS[card['column']]})" + (" [ARQUIVADO]" if card["archived"] else ""))
     print(f"Prioridade: {card['priority']}  Prazo: {card['due'] or 'sem prazo'}  "
-          f"Responsável: {card['assignee'] or 'ninguém'}")
+          f"Responsável: {uma_linha(card['assignee']) or 'ninguém'}")
     if card["labels"]:
-        print("Etiquetas: " + ", ".join(card["labels"]))
-    print(f"Criado por: {card['author']} ({'usuário' if card['author_kind'] == 'user' else 'agente'})")
-    print("\nDescrição:\n" + (card["description"] or "(vazia)"))
+        print("Etiquetas: " + ", ".join(map(uma_linha, card["labels"])))
+    print(f"Criado por: {autor(card, 'author_kind')}")
+    escrita = card["description_by"]
+    if not card["description"]:
+        print("\nDescrição: vazia" + (f", apagada por {autor(escrita)}" if escrita["edited"] else ""))
+    elif escrita["edited"]:
+        print(f"\nDescrição, editada por último por {autor(escrita)} em {escrita['created_at']}:")
+    else:
+        print(f"\nDescrição, escrita por {autor(escrita)}:")
+    if card["description"]:
+        print(bloco(card["description"]))
     if card["linked_board_id"] or card["items"]:
-        onde = f", cards do quadro {card['linked_board_name']}" if card["linked_board_id"] else ""
+        onde = f", cards do quadro {uma_linha(card['linked_board_name'])}" if card["linked_board_id"] else ""
         print(f"\nLista do que falta ({card['items_done']}/{card['items_total']} feitos{onde}):")
         imprimir_itens(card["items"])
     print(f"\nConversa ({len(card['comments'])}):")
     for m in card["comments"]:
-        print(f"\n[{m['created_at']}] {m['author']} ({'usuário' if m['kind'] == 'user' else 'agente'}):\n{m['text']}")
+        print(f"\n[{m['created_at']}] {autor(m)}\n{bloco(m['text'])}")
+    print(f"\nHistórico ({len(card['history'])}):")
+    for x in card["history"]:
+        print(f"[{x['created_at']}] {autor(x)}: {descrever(x)}")
 
 
 def argumentos():
@@ -1491,7 +1593,7 @@ def argumentos():
     t.add_parser("list", help="lista os tokens")
     t.add_parser("revoke", help="revoga um token").add_argument("id", type=int)
 
-    sub.add_parser("reset-password", help="apaga a senha e mostra um novo código de instalação")
+    sub.add_parser("reset-password", help="apaga a senha, as sessões e os tokens e mostra um novo código de instalação")
     sub.add_parser("backup", help="copia os dados com o quadro ligado").add_argument("arquivo")
     return p
 
@@ -1504,15 +1606,15 @@ def cli_card(q, a):
             board = q.mostrar(a.parent)["linked_board_id"] or PRINCIPAL
         cards = q.listar(a.column, board=board, pai=a.parent)
         if a.json:
-            print(json.dumps(cards, ensure_ascii=False, indent=2))
+            print(em_json(cards))
         elif not cards:
             print("Nenhum card.")
         else:
             for x in cards:
-                print(f"#{x['id']}  [{x['column']}]  {x['title']}"
+                print(f"#{x['id']}  [{x['column']}]  {uma_linha(x['title'])}"
                       + (f"  {x['items_done']}/{x['items_total']}" if x["items_total"] else "")
-                      + (f"  ({x['assignee']})" if x["assignee"] else "")
-                      + (f"  de #{x['parent_card_id']} {x['parent_title']}" if x["parent_card_id"] else ""))
+                      + (f"  ({uma_linha(x['assignee'])})" if x["assignee"] else "")
+                      + (f"  de #{x['parent_card_id']} {uma_linha(x['parent_title'])}" if x["parent_card_id"] else ""))
         return
     if a.acao == "show":
         card, frase = q.mostrar(a.id), None
@@ -1540,7 +1642,7 @@ def cli_card(q, a):
         card = q.editar(ator, a.id, {"assignee": a.responsavel})
         frase = f"Responsável do card #{a.id}: {card['assignee'] or 'ninguém'}."
     if a.json:
-        print(json.dumps(card, ensure_ascii=False, indent=2))
+        print(em_json(card))
     elif frase:
         print(frase)
     else:
@@ -1550,14 +1652,14 @@ def cli_card(q, a):
 def cli_board(q, a):
     if a.acao == "create":
         x = q.criar_quadro(a.name)
-        print(json.dumps(x, ensure_ascii=False, indent=2) if a.json else f"Quadro {x['id']} criado: {x['name']}.")
+        print(em_json(x) if a.json else f"Quadro {x['id']} criado: {uma_linha(x['name'])}.")
         return
     quadros = q.quadros()
     if a.json:
-        print(json.dumps(quadros, ensure_ascii=False, indent=2))
+        print(em_json(quadros))
         return
     for x in quadros:
-        print(f"{x['id']}  {x['name']}  {x['card_count']} cards" + ("  [ARQUIVADO]" if x["archived"] else ""))
+        print(f"{x['id']}  {uma_linha(x['name'])}  {x['card_count']} cards" + ("  [ARQUIVADO]" if x["archived"] else ""))
 
 
 def cli_item(q, a):
@@ -1574,7 +1676,7 @@ def cli_item(q, a):
     else:
         saida = q.mudar_item(ator, a.id, a.item, feito=a.acao == "done")
     if a.json:
-        print(json.dumps(saida, ensure_ascii=False, indent=2))
+        print(em_json(saida))
     else:
         imprimir_itens([saida])
 
@@ -1608,12 +1710,17 @@ def main(argv=None):
                 print("Guarde este token agora; ele não aparece de novo:\n" + q.criar_token(a.nome))
             elif a.acao == "list":
                 for t in q.tokens():
-                    print(f"{t['id']}  {t['name']}  criado em {t['created_at']}")
+                    print(f"{t['id']}  {uma_linha(t['name'])}  criado em {t['created_at']}")
             else:
                 q.revogar_token(a.id)
                 print("Token revogado.")
         elif a.cmd == "reset-password":
-            print(f"Senha apagada. Abra o quadro e use o código de instalação: {q.esquecer_senha()}")
+            codigo, tokens = q.esquecer_senha()
+            print("Senha apagada e todas as sessões encerradas.")
+            print("Nenhum token de agente para revogar." if not tokens else
+                  f"{tokens} {'token de agente revogado' if tokens == 1 else 'tokens de agentes revogados'}. "
+                  "Quem usa a API precisa de um token novo.")
+            print(f"Abra o quadro e use o código de instalação: {codigo}")
         else:
             q.copiar(a.arquivo)
             print(f"Cópia salva em {a.arquivo}. Ela contém o segredo do webhook: guarde bem.")

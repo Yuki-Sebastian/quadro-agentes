@@ -110,7 +110,7 @@ async function atualizar() {
     if (!b.changed || est.arrastando || pedido !== est.board) return;
     Object.assign(est, { rev: b.rev, quadros: b.boards, pais: b.parents, cards: b.cards, colunas: b.columns, conectado: b.connected });
     $('#link-config').classList.toggle('problema', b.delivery_problem);
-    $('#link-config').title = b.delivery_problem ? 'O último aviso aos agentes falhou' : '';
+    $('#link-config').title = b.delivery_problem ? 'Um aviso aos agentes não chegou' : '';
     desenhar();
     if (est.aberto) await recarregarCard();
     if (!$('#tela-config').hidden) await desenharEntregas();
@@ -181,13 +181,14 @@ function desenhar() {
     col.classList.toggle('chama', chama);
     $('#ir-' + c.id).classList.toggle('chama', chama);
     $('.cards', col).replaceChildren(...(cards.length ? cards.map(desenharCard)
-      : [h('p', { class: 'vazia' }, todos.length ? 'Nenhum card com este filtro.' : VAZIAS[c.id])]));
+      : [h('p', { class: 'vazia' }, todos.length ? 'Nenhum card com este filtro.' 
+        : c.id === 'a_fazer' && !est.conectado ? 'Os agentes ainda não recebem avisos: nenhum webhook está configurado.' : VAZIAS[c.id])]));
   }
   if (foco) $(`[data-foco="${foco}"]`)?.focus();
 }
 const VAZIAS = {
   ideias: 'Anote aqui o que ainda não é para fazer.',
-  a_fazer: 'Mova um card para cá e os agentes são avisados.',
+  a_fazer: 'Mova um card para cá para avisar os agentes.',
   fazendo: 'O que os agentes pegaram aparece aqui.',
   revisao: 'Trabalho pronto, em conferência.',
   aguardando: 'Nada espera por você.',
@@ -247,19 +248,41 @@ function prepararAlvo(col, lista, coluna) {
   });
 }
 
-function avisoEnvio() {
-  return est.conectado ? 'Os agentes foram avisados.' : 'Card em A fazer, mas a conexão com os agentes não está configurada.';
+// Só diz que o aviso chegou depois que o destino aceitou.
+const SEM_WEBHOOK = 'Os agentes não foram avisados: nenhum webhook está configurado. Abra Configurações.';
+let vezAviso = 0;
+async function esperarEntrega(id) {
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    const e = (await api('GET', '/deliveries')).deliveries.find(x => x.id === id);
+    if (e && (e.status !== 'pending' || e.error)) return e;
+  }
+  return null;
 }
+async function acompanharAviso(entrega, antes = '') {
+  if (!entrega) return;
+  const vez = ++vezAviso;
+  if (entrega.status === 'failed') return recado(antes + SEM_WEBHOOK);
+  recado(antes + 'Aviso na fila.');
+  const e = await esperarEntrega(entrega.id);
+  if (vez !== vezAviso) return; // já há um aviso mais novo na tela
+  if (!e) recado('O aviso continua na fila. Veja Configurações.');
+  else if (e.status === 'delivered') recado('Aviso entregue: o destino aceitou.');
+  else recado(`O aviso ainda não chegou. ${e.error}` + (e.status === 'pending' ? ' O quadro vai tentar de novo.' : ' Veja Configurações.'));
+}
+const acompanhar = tentar(acompanharAviso);
 const mover = tentar(async (id, era, coluna, antes) => {
-  await api('POST', `/cards/${id}/move`, { column: coluna, before_id: antes });
+  const c = await api('POST', `/cards/${id}/move`, { column: coluna, before_id: antes });
   await atualizar();
-  if (era !== coluna) recado(coluna === 'a_fazer' ? avisoEnvio() : `Card movido para ${nomeColuna(coluna)}.`);
+  const frase = `Card movido para ${nomeColuna(coluna)}.`;
+  if (c.delivery) acompanhar(c.delivery, frase + ' ');
+  else if (era !== coluna) recado(frase);
 });
 function abrirMover(c) {
   const d = $('#dlg-mover');
   $('#mover-opcoes').replaceChildren(...est.colunas.map(k => h('button', {
     type: 'button', disabled: k.id === c.column, onclick: () => { d.close(); mover(c.id, c.column, k.id); },
-  }, k.name + (k.id === c.column ? ' (está aqui)' : k.id === 'a_fazer' ? ' (avisa os agentes)' : ''))));
+  }, k.name + (k.id === c.column ? ' (está aqui)' : k.id === 'a_fazer' && est.conectado ? ' (avisa os agentes)' : ''))));
   d.showModal();
 }
 
@@ -377,26 +400,35 @@ function mostrarCard(c) {
   origem.replaceChildren('Item do card ', h('button', { type: 'button', class: 'link', onclick: () => abrirCard(c.parent_card_id) }, c.parent_title || ''));
   mostrarLista(c);
   $('#card-dica').textContent = est.conectado ? (c.column === 'a_fazer' ? 'Avisa os agentes para começar este card.' : 'Move o card para A fazer e avisa os agentes.')
-    : 'A conexão com os agentes ainda não está configurada.';
+    : 'Nenhum webhook está configurado: os agentes não serão avisados.';
+  $('#comentario-dica').textContent = est.conectado ? 'Seu comentário avisa os agentes.' : 'Nenhum webhook está configurado: seu comentário não avisa os agentes.';
+  const por = c.description_by;
+  $('#descricao-por').hidden = !(por.edited && por.kind === 'agent');
+  $('#descricao-por').textContent = `Editada por último por um agente: ${por.author}, ${quando(por.created_at)}`;
   const lista = $('#conversa'), noFim = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
   const versao = `${c.id}:${c.comments.length}`;
   if (lista.dataset.versao !== versao) {
     lista.dataset.versao = versao;
     lista.replaceChildren(...(c.comments.length ? c.comments.map(m => h('li', { class: 'fala ' + m.kind },
-      h('header', {}, h('b', {}, m.author), m.kind === 'agent' ? h('span', {}, 'agente') : null, h('time', { dateTime: m.created_at }, quando(m.created_at))),
+      h('header', {}, m.kind === 'agent' ? h('span', {}, 'Agente') : null, h('b', {}, m.author), h('time', { dateTime: m.created_at }, quando(m.created_at))),
       h('p', {}, comLinks(m.text)))) : [h('li', { class: 'suave' }, 'Nenhuma mensagem ainda. Escreva abaixo para falar com os agentes.')]));
     if (noFim) lista.scrollTop = lista.scrollHeight;
   }
-  $('#historico').replaceChildren(...c.history.map(x => h('li', {}, `${quando(x.created_at)}: ${x.author} ${ACOES[x.action](x)}`)).reverse());
+  $('#historico').replaceChildren(...c.history.map(x => h('li', {}, `${quando(x.created_at)}: ${x.kind === 'agent' ? 'Agente ' : ''}${x.author} ${ACOES[x.action](x)}`)).reverse());
 }
 const ACOES = {
   ligado: x => x.detail ? `ligou o card ao quadro ${x.detail}` : 'desligou o card do sub-quadro',
   criado: x => `criou o card em ${nomeColuna(x.to_col)}`,
   movido: x => `moveu de ${nomeColuna(x.from_col)} para ${nomeColuna(x.to_col)}`,
-  enviado: () => 'avisou os agentes de novo',
+  enviado: () => 'mandou para os agentes de novo',
   responsavel: x => x.detail ? `definiu ${x.detail} como responsável` : 'tirou o responsável',
   arquivado: () => 'arquivou o card',
   restaurado: () => 'restaurou o card',
+  titulo: x => `mudou o título: ${x.detail}`,
+  descricao: () => 'mudou a descrição',
+  prazo: x => `mudou o prazo: ${x.detail}`,
+  prioridade: x => `mudou a prioridade: ${x.detail}`,
+  etiquetas: x => `mudou as etiquetas: ${x.detail}`,
 };
 
 aoEnviar(formCard, async () => {
@@ -416,11 +448,11 @@ aoEnviar(formCard, async () => {
   await atualizar();
 });
 aoEnviar($('#form-comentario'), async (d, f) => {
-  await api('POST', `/cards/${est.aberto}/comments`, { text: d.text });
+  const c = await api('POST', `/cards/${est.aberto}/comments`, { text: d.text });
   f.reset();
   await atualizar();
   $('#conversa').scrollTop = $('#conversa').scrollHeight;
-  if (!est.conectado) recado('Comentário salvo, mas a conexão com os agentes não está configurada.');
+  acompanhar(c.delivery, 'Comentário salvo. ');
 });
 async function acrescentar(titulos) {
   await api('POST', `/cards/${est.aberto}/items`, { titles: titulos });
@@ -446,9 +478,9 @@ $('#card-mandar').addEventListener('click', tentar(async ev => {
   try {
     const m = mudancas(); // os agentes precisam ler a versão que está na tela
     if (Object.keys(m).length) preencher(await api('PATCH', '/cards/' + est.aberto, m));
-    await api('POST', `/cards/${est.aberto}/send`);
+    const c = await api('POST', `/cards/${est.aberto}/send`);
     await atualizar();
-    recado(avisoEnvio());
+    acompanhar(c.delivery);
   } finally { b.disabled = false; }
 }));
 $('#card-mover').addEventListener('click', () => { if (est.card) abrirMover(est.card); });
@@ -540,6 +572,7 @@ function mostrarAjustes(a) {
   f.webhook_url.value = a.webhook_url;
   f.webhook_secret.value = '';
   f.webhook_secret.placeholder = a.webhook_secret_saved ? 'Segredo salvo' : '';
+  $('#sem-webhook').hidden = !!(a.webhook_url && a.webhook_secret_saved);
   $('#dica-segredo').textContent = a.webhook_secret_saved ? 'Por segurança, o segredo salvo não aparece. Deixe vazio para manter o atual.' : 'Depois de salvo, o segredo não aparece mais aqui.';
   $('#form-nome').elements.user_name.value = a.user_name;
 }
@@ -564,12 +597,9 @@ $('#btn-testar').addEventListener('click', tentar(async () => {
   if (f.webhook_secret.value || f.webhook_url.value !== (await api('GET', '/settings')).webhook_url) return recado('Salve a conexão antes de testar.');
   const { id } = await api('POST', '/settings/test');
   recado('Teste enviado. Aguardando resposta…');
-  for (let i = 0; i < 20; i++) {
-    await new Promise(r => setTimeout(r, 1000));
-    const e = (await api('GET', '/deliveries')).deliveries.find(x => x.id === id);
-    if (e && (e.status !== 'pending' || e.error)) { await desenharEntregas(); return recado(e.status === 'delivered' ? 'Conexão funcionando.' : e.error); }
-  }
-  recado('Ainda sem resposta. Veja a lista de entregas.');
+  const e = await esperarEntrega(id);
+  await desenharEntregas();
+  recado(!e ? 'Ainda sem resposta. Veja a lista de entregas.' : e.status === 'delivered' ? 'Conexão funcionando.' : e.error);
 }));
 aoEnviar($('#form-token'), async (d, f) => {
   const { token } = await api('POST', '/tokens', d);
@@ -580,7 +610,7 @@ aoEnviar($('#form-token'), async (d, f) => {
   await desenharTokens();
 });
 aoEnviar($('#form-nome'), async d => { await api('PUT', '/settings', d); recado('Nome salvo.'); });
-aoEnviar($('#form-senha'), async (d, f) => { est.csrf = (await api('POST', '/password', d)).csrf; f.reset(); recado('Senha trocada.'); });
+aoEnviar($('#form-senha'), async (d, f) => { est.csrf = (await api('POST', '/password', { ...d, revoke_tokens: !!d.revoke_tokens })).csrf; f.reset(); await desenharTokens(); recado(d.revoke_tokens ? 'Senha trocada e tokens revogados.' : 'Senha trocada.'); });
 $('#btn-sair').addEventListener('click', tentar(async () => { await api('POST', '/logout'); location.hash = ''; location.reload(); }));
 
 iniciar();
