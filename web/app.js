@@ -16,6 +16,15 @@ function h(tag, props = {}, ...filhos) {
   return e;
 }
 
+function icone(nome) { // desenho fixo do index.html
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), u = document.createElementNS(NS, 'use');
+  s.setAttribute('class', 'ic');
+  s.setAttribute('aria-hidden', 'true');
+  u.setAttribute('href', '#ic-' + nome);
+  s.append(u);
+  return s;
+}
+
 async function api(metodo, caminho, dados) {
   let r;
   try {
@@ -60,6 +69,12 @@ function aoEnviar(form, fn) {
 const quando = iso => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const dia = d => d.split('-').reverse().slice(0, d.slice(0, 4) === hoje().slice(0, 4) ? 2 : 3).join('/');
 const nomeColuna = id => (est.colunas.find(c => c.id === id) || {}).name || id;
+// Só chama atenção o prazo vencido ou a até 3 dias.
+function prazo(due, feito) {
+  const n = Math.round((Date.parse(due) - Date.parse(hoje())) / 864e5);
+  if (feito || n > 3) return h('span', { class: 'prazo' }, 'Prazo ' + dia(due));
+  return h('span', { class: 'prazo ' + (n < 0 ? 'vencido' : 'perto') }, n < 0 ? 'Venceu em ' + dia(due) : ['Vence hoje', 'Vence amanhã'][n] || `Vence em ${n} dias`);
+}
 function hoje() { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 
 // ------------------------------------------------------------ acesso
@@ -110,6 +125,7 @@ async function atualizar() {
     if (!b.changed || est.arrastando || pedido !== est.board) return;
     Object.assign(est, { rev: b.rev, quadros: b.boards, pais: b.parents, cards: b.cards, colunas: b.columns, conectado: b.connected });
     $('#link-config').classList.toggle('problema', b.delivery_problem);
+    $('#falha-aviso').hidden = !b.delivery_problem;
     $('#link-config').title = b.delivery_problem ? 'Um aviso aos agentes não chegou' : '';
     desenhar();
     if (est.aberto) await recarregarCard();
@@ -157,6 +173,8 @@ function desenharAbas() {
   f.replaceChildren(new Option('Todos os cards principais', ''), new Option('Sem card principal', '-'), ...opcoesPai());
   f.value = atual;
   if (f.selectedIndex < 0) f.value = '';
+  const ativos = [f, $('#filtro-resp')].filter(x => x.value).length;
+  $('#btn-filtros').textContent = ativos ? `Filtros (${ativos})` : 'Filtros';
 }
 
 function desenhar() {
@@ -169,7 +187,7 @@ function desenhar() {
       const col = h('section', { class: 'coluna', id: 'col-' + c.id, 'aria-label': c.name }, h('h2', {}, c.name, h('span')), lista);
       prepararAlvo(col, lista, c.id);
       quadro.append(col);
-      $('#atalhos').append(h('button', { type: 'button', id: 'ir-' + c.id, onclick: () => quadro.scrollTo({ left: col.offsetLeft - quadro.offsetLeft - 12, behavior: 'smooth' }) }));
+      $('#atalhos').append(h('button', { type: 'button', id: 'ir-' + c.id, onclick: () => quadro.scrollTo({ left: col.offsetLeft - quadro.offsetLeft - 12, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }));
       $('#form-card').elements.column.append(new Option(c.name, c.id));
     }
   }
@@ -181,7 +199,7 @@ function desenhar() {
     col.classList.toggle('chama', chama);
     $('#ir-' + c.id).classList.toggle('chama', chama);
     $('.cards', col).replaceChildren(...(cards.length ? cards.map(desenharCard)
-      : [h('p', { class: 'vazia' }, todos.length ? 'Nenhum card com este filtro.' 
+      : [h('p', { class: 'vazia' }, todos.length ? 'Nada com este filtro.'
         : c.id === 'a_fazer' && !est.conectado ? 'Os agentes ainda não recebem avisos: nenhum webhook está configurado.' : VAZIAS[c.id])]));
   }
   if (foco) $(`[data-foco="${foco}"]`)?.focus();
@@ -198,22 +216,25 @@ const VAZIAS = {
 function selosDaLista(c) {
   if (!c.items_total) return [];
   const pronto = c.items_done === c.items_total;
-  return [h('span', { class: 'selo' + (pronto ? ' pronto' : ''), title: 'Itens feitos' }, `${c.items_done}/${c.items_total}` + (pronto ? ' Tudo pronto' : '')),
+  return [h('span', { class: 'selo' + (pronto ? ' pronto' : ''), title: 'Itens feitos' }, `${c.items_done}/${c.items_total}` + (pronto ? ' · Tudo pronto' : '')),
     c.items_waiting ? h('span', { class: 'selo ambar' }, `${c.items_waiting} aguardando você`) : null].filter(Boolean);
 }
 function desenharCard(c) {
-  const selos = selosDaLista(c);
-  if (c.priority !== 'media') selos.push(h('span', { class: 'selo ' + c.priority }, PRIORIDADE[c.priority]));
-  if (c.due) selos.push(h('span', { class: 'selo' + (c.due < hoje() && c.column !== 'feito' ? ' vencido' : '') }, 'Prazo ' + dia(c.due)));
-  c.labels.forEach(l => selos.push(h('span', { class: 'selo' }, l)));
+  const [conta, espera] = selosDaLista(c), selos = [];
+  if (c.due) selos.push(prazo(c.due, c.column === 'feito'));
+  if (c.priority !== 'media') selos.push(h('span', { class: 'selo ' + c.priority }, c.priority === 'urgente' ? 'Urgente' : 'Prioridade ' + PRIORIDADE[c.priority].toLowerCase()));
+  c.labels.slice(0, 3).forEach(l => selos.push(h('span', { class: 'selo' }, l)));
+  if (c.labels.length > 3) selos.push(h('span', { class: 'selo', title: c.labels.slice(3).join(', ') }, `+${c.labels.length - 3}`));
   const e = h('article', { class: 'card' + (c.items_total && c.items_done === c.items_total && c.column !== 'feito' ? ' pronto' : ''), draggable: true, 'data-id': c.id, onclick: () => abrirCard(c.id) },
-    h('button', { type: 'button', class: 'titulo', 'data-foco': 't' + c.id }, c.title),
-    c.parent_card_id ? h('div', {}, h('button', { type: 'button', class: 'link', 'data-foco': 'p' + c.id, title: 'Abrir o card principal', onclick: ev => { ev.stopPropagation(); abrirCard(c.parent_card_id); } }, 'de ' + c.parent_title)) : null,
+    h('button', { type: 'button', class: 'titulo', 'data-foco': 't' + c.id, title: c.title.length > 110 ? c.title : '' }, h('span', {}, c.title)),
+    c.parent_card_id ? h('div', { class: 'de' }, h('button', { type: 'button', class: 'link', 'data-foco': 'p' + c.id, title: 'Abrir o card principal', onclick: ev => { ev.stopPropagation(); abrirCard(c.parent_card_id); } }, 'de ' + c.parent_title)) : null,
     selos.length ? h('div', { class: 'selos' }, selos) : null,
+    espera || null,
+    conta ? h('div', { class: 'andamento' }, h('progress', { max: 1, value: c.items_done / c.items_total, 'aria-hidden': 'true' }), conta) : null,
     h('div', { class: 'pe' }, h('span', {}, '#' + c.id),
-      c.comment_count ? h('span', {}, c.comment_count === 1 ? '1 comentário' : `${c.comment_count} comentários`) : null,
+      c.comment_count ? h('span', { class: 'falas-n', title: 'Comentários' }, icone('fala'), c.comment_count, h('span', { class: 'oculto' }, c.comment_count === 1 ? ' comentário' : ' comentários')) : null,
       c.assignee ? h('span', { class: 'quem', title: 'Responsável' }, c.assignee) : null,
-      h('button', { type: 'button', 'data-foco': 'm' + c.id, 'aria-label': `Mover para: ${c.title}`, onclick: ev => { ev.stopPropagation(); abrirMover(c); } }, 'Mover')));
+      h('button', { type: 'button', 'data-foco': 'm' + c.id, 'aria-label': `Mover para: ${c.title}`, onclick: ev => { ev.stopPropagation(); abrirMover(c); } }, 'Mover', icone('mover'))));
   e.addEventListener('dragstart', ev => {
     est.arrastando = c.id;
     ev.dataTransfer.setData('text/plain', String(c.id));
@@ -292,7 +313,7 @@ let original = null;
 const camposDoForm = () => {
   const d = Object.fromEntries(new FormData(formCard));
   const { parent, ...resto } = d;
-  return { ...resto, labels: d.labels.split(',').map(x => x.trim()).filter(Boolean),
+  return { ...resto, title: d.title.replace(/\s*\n\s*/g, ' '), labels: d.labels.split(',').map(x => x.trim()).filter(Boolean),
     ...($('#campo-pai').hidden ? {} : { parent_card_id: parent ? Number(parent) : null }) };
 };
 function prepararPai(board, escolhido, titulo) {
@@ -327,6 +348,17 @@ function abrirNovo() {
   dlgCard.showModal();
   formCard.elements.title.focus();
 }
+// No celular o card aberto mostra uma parte por vez; no computador o CSS mostra tudo.
+function mostrarParte(parte) {
+  dlgCard.dataset.parte = parte;
+  document.querySelectorAll('#partes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.parte === parte));
+  if (parte === 'conversa') $('#conversa').scrollTop = $('#conversa').scrollHeight;
+  else $('#card-lado').scrollTop = 0;
+}
+$('#partes').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) mostrarParte(b.dataset.parte); });
+formCard.elements.title.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); formCard.requestSubmit(); } });
+$('#btn-filtros').addEventListener('click', ev => ev.currentTarget.setAttribute('aria-expanded', $('#filtros').classList.toggle('abertos')));
+
 const abrirCard = tentar(async id => {
   if (dlgCard.open && !podeFechar()) return;
   const c = await api('GET', '/cards/' + id);
@@ -342,7 +374,8 @@ const abrirCard = tentar(async id => {
   preencher(c);
   mostrarCard(c);
   if (!dlgCard.open) dlgCard.showModal();
-  dlgCard.scrollTop = 0;
+  mostrarParte(c.column === 'aguardando' ? 'conversa' : 'detalhes');
+  $('#card-lado').scrollTop = 0;
   $('#conversa').scrollTop = $('#conversa').scrollHeight;
 });
 async function recarregarCard() {
@@ -357,6 +390,7 @@ function comLinks(texto) {
 function mostrarLista(c) {
   const total = c.items_total, ligado = c.linked_board_id;
   $('#lista-conta').textContent = total ? `${c.items_done}/${total}` : '';
+  $('#parte-lista').textContent = $('#lista-conta').textContent;
   $('#lista-barra').hidden = !total;
   $('#lista-barra').value = total ? c.items_done / total : 0;
   $('#lista-estado').replaceChildren(...selosDaLista(c).slice(c.items_done === total ? 0 : 1));
@@ -371,14 +405,14 @@ function mostrarLista(c) {
         await atualizar();
       }) });
     if (x.card_id) return h('li', {}, marca, h('span', {}, h('button', { type: 'button', class: 'link' + (x.done ? ' feito' : ''), 'data-foco': 'c' + x.id, onclick: () => abrirCard(x.card_id) }, x.title)),
-      x.due ? h('span', { class: 'selo' }, dia(x.due)) : null,
+      x.due ? prazo(x.due, x.done) : null,
       h('span', { class: 'selo' + (x.column === 'aguardando' ? ' ambar' : ''), title: x.assignee ? 'Responsável: ' + x.assignee : '' }, nomeColuna(x.column)));
     return h('li', {}, marca, h('label', { htmlFor: marca.id, class: x.done ? 'feito' : '' }, x.title),
       h('button', { type: 'button', class: 'tirar', 'aria-label': 'Apagar item: ' + x.title, onclick: tentar(async () => {
         if (!confirm(`Apagar o item "${x.title}"?`)) return;
         await api('DELETE', `/cards/${c.id}/items/${x.id}`);
         await atualizar();
-      }) }, '✕'));
+      }) }, icone('fechar')));
   }));
   if (foco) $(`#dlg-card [data-foco="${foco}"]`)?.focus();
 
@@ -395,6 +429,8 @@ function mostrarLista(c) {
 function mostrarCard(c) {
   est.card = c;
   $('#card-cabeca').textContent = `Card #${c.id} em ${nomeColuna(c.column)}` + (c.board_id === 1 ? '' : `, quadro ${c.board_name}`);
+  $('#card-cabeca').classList.toggle('chama', c.column === 'aguardando');
+  $('#parte-conversa').textContent = c.comments.length || '';
   const origem = $('#card-origem');
   origem.hidden = !c.parent_card_id;
   origem.replaceChildren('Item do card ', h('button', { type: 'button', class: 'link', onclick: () => abrirCard(c.parent_card_id) }, c.parent_title || ''));
@@ -410,7 +446,7 @@ function mostrarCard(c) {
   if (lista.dataset.versao !== versao) {
     lista.dataset.versao = versao;
     lista.replaceChildren(...(c.comments.length ? c.comments.map(m => h('li', { class: 'fala ' + m.kind },
-      h('header', {}, m.kind === 'agent' ? h('span', {}, 'Agente') : null, h('b', {}, m.author), h('time', { dateTime: m.created_at }, quando(m.created_at))),
+      h('header', {}, h('span', { class: 'papel-de' }, m.kind === 'agent' ? 'Agente' : 'Você'), h('b', {}, m.author), h('time', { dateTime: m.created_at }, quando(m.created_at))),
       h('p', {}, comLinks(m.text)))) : [h('li', { class: 'suave' }, 'Nenhuma mensagem ainda. Escreva abaixo para falar com os agentes.')]));
     if (noFim) lista.scrollTop = lista.scrollHeight;
   }

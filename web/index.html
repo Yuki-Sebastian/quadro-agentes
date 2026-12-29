@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<svg hidden>
+  <symbol id="ic-fechar" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></symbol>
+  <symbol id="ic-mover" viewBox="0 0 16 16"><path d="M2.5 8h11m-4-4 4 4-4 4"/></symbol>
+  <symbol id="ic-fala" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7.5L4.5 13.5V11h-2z"/></symbol>
+</svg>
 <noscript>O Quadro de Agentes precisa de JavaScript ligado.</noscript>
 
 <main id="acesso" class="acesso" hidden>
@@ -32,16 +37,18 @@
     <a class="marca" href="#quadro/1"><img src="/icone.svg" alt="" width="28" height="28"><span>Quadro de Agentes</span></a>
     <div class="filtros" id="filtros">
       <input id="busca" type="search" placeholder="Buscar cards" aria-label="Buscar cards">
+      <button id="btn-filtros" class="so-estreito" type="button" aria-expanded="false">Filtros</button>
       <select id="filtro-resp" aria-label="Filtrar por responsável"></select>
       <select id="filtro-pai" aria-label="Filtrar por card principal" hidden></select>
     </div>
     <nav>
-      <button id="btn-arquivados" type="button">Arquivados</button>
-      <a class="botao" id="link-config" href="#config">Configurações</a>
+      <button id="btn-arquivados" class="discreto" type="button">Arquivados</button>
+      <a class="botao discreto" id="link-config" href="#config">Configurações</a>
       <button id="btn-novo" class="principal" type="button">Novo card</button>
     </nav>
   </header>
   <p id="sem-rede" class="faixa" role="status" hidden>Sem contato com o quadro. Tentando de novo…</p>
+  <p id="falha-aviso" class="faixa falha" role="status" hidden>Um aviso aos agentes não chegou. <a href="#config">Ver entregas</a></p>
 
   <div id="tela-quadro">
     <div class="quadros"><nav id="abas" aria-label="Quadros"></nav>
@@ -105,12 +112,23 @@
 </div>
 
 <dialog id="dlg-card" class="dlg-card" aria-labelledby="card-cabeca">
-  <div class="dlg-topo"><strong id="card-cabeca"></strong><button type="button" data-fechar aria-label="Fechar">✕</button></div>
+  <div class="dlg-topo"><strong id="card-cabeca"></strong><button type="button" class="so-icone" data-fechar aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#ic-fechar"/></svg></button></div>
+  <div class="acoes so-aberto">
+    <button type="button" class="principal" id="card-mandar">Mandar para os agentes</button>
+    <button type="button" id="card-mover">Mover para…</button>
+    <button type="button" class="discreto" id="card-arquivar">Arquivar</button>
+    <p class="suave dica" id="card-dica"></p>
+  </div>
+  <div class="partes so-aberto" id="partes" role="group" aria-label="Partes do card">
+    <button type="button" data-parte="detalhes">Detalhes</button>
+    <button type="button" data-parte="lista">Lista <span id="parte-lista"></span></button>
+    <button type="button" data-parte="conversa">Conversa <span id="parte-conversa"></span></button>
+  </div>
   <div class="dlg-corpo">
-    <div class="lado"><form id="form-card">
+    <div class="lado" id="card-lado"><form id="form-card">
       <p id="card-origem" class="origem" hidden></p>
-      <label>Título <input name="title" required maxlength="200" autocomplete="off"></label>
-      <label>Descrição <textarea name="description" rows="5" maxlength="20000" placeholder="O que precisa ser feito e como saber que ficou pronto"></textarea></label>
+      <label class="campo-titulo">Título <textarea name="title" rows="1" required maxlength="200" autocomplete="off" placeholder="O que precisa ser feito"></textarea></label>
+      <label>Descrição <textarea name="description" rows="5" maxlength="20000" placeholder="Detalhes e como saber que ficou pronto"></textarea></label>
       <p id="descricao-por" class="suave dica so-aberto" hidden></p>
       <div class="grade">
         <label>Prioridade <select name="priority"><option value="baixa">Baixa</option><option value="media">Média</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></label>
@@ -124,8 +142,6 @@
       <p class="erro" role="alert" hidden></p>
       <div class="linha">
         <button id="card-salvar"></button>
-        <button type="button" class="so-aberto" id="card-mover">Mover para…</button>
-        <button type="button" class="so-aberto discreto" id="card-arquivar">Arquivar</button>
       </div>
     </form>
     <section class="so-aberto lista" aria-labelledby="lista-titulo">
@@ -146,16 +162,14 @@
       </form>
       <p id="ligado" class="linha" hidden></p>
     </section></div>
-    <div class="so-aberto lado">
-      <div class="mandar"><button type="button" class="principal" id="card-mandar">Mandar para os agentes</button>
-        <p class="suave dica" id="card-dica"></p></div>
+    <div class="so-aberto lado falas">
       <h2>Conversa</h2>
       <ol id="conversa" class="conversa"></ol>
       <form id="form-comentario">
         <label class="oculto" for="comentario">Seu comentário</label>
         <textarea id="comentario" name="text" rows="3" maxlength="20000" required placeholder="Escreva para os agentes"></textarea>
         <p class="erro" role="alert" hidden></p>
-        <div class="linha"><button class="principal">Comentar</button><span class="suave dica" id="comentario-dica"></span></div>
+        <div class="linha"><button>Comentar</button><span class="suave dica" id="comentario-dica"></span></div>
       </form>
       <details><summary>Histórico</summary><ol id="historico" class="historico"></ol></details>
     </div>
@@ -163,12 +177,12 @@
 </dialog>
 
 <dialog id="dlg-mover" class="dlg-menor" aria-labelledby="mover-titulo">
-  <div class="dlg-topo"><strong id="mover-titulo">Mover para</strong><button type="button" data-fechar aria-label="Fechar">✕</button></div>
+  <div class="dlg-topo"><strong id="mover-titulo">Mover para</strong><button type="button" class="so-icone" data-fechar aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#ic-fechar"/></svg></button></div>
   <div id="mover-opcoes" class="opcoes"></div>
 </dialog>
 
 <dialog id="dlg-quadros" class="dlg-menor" aria-labelledby="quadros-titulo">
-  <div class="dlg-topo"><strong id="quadros-titulo">Quadros</strong><button type="button" data-fechar aria-label="Fechar">✕</button></div>
+  <div class="dlg-topo"><strong id="quadros-titulo">Quadros</strong><button type="button" class="so-icone" data-fechar aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#ic-fechar"/></svg></button></div>
   <ul id="lista-quadros" class="entregas"></ul>
   <div class="rodape so-estreito"><button type="button" id="btn-arquivados-2">Cards arquivados deste quadro</button></div>
   <form id="form-quadro" class="linha rodape">
@@ -179,7 +193,7 @@
 </dialog>
 
 <dialog id="dlg-arquivados" class="dlg-menor" aria-labelledby="arq-titulo">
-  <div class="dlg-topo"><strong id="arq-titulo">Cards arquivados</strong><button type="button" data-fechar aria-label="Fechar">✕</button></div>
+  <div class="dlg-topo"><strong id="arq-titulo">Cards arquivados</strong><button type="button" class="so-icone" data-fechar aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#ic-fechar"/></svg></button></div>
   <ul id="arquivados" class="entregas"></ul>
 </dialog>
 
