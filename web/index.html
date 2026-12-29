@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>Quadro de Agentes</title>
 <link rel="icon" href="/icone.svg">
+<script src="/tema.js"></script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -13,12 +14,13 @@
   <symbol id="ic-fechar" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></symbol>
   <symbol id="ic-mover" viewBox="0 0 16 16"><path d="M2.5 8h11m-4-4 4 4-4 4"/></symbol>
   <symbol id="ic-fala" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7.5L4.5 13.5V11h-2z"/></symbol>
+  <symbol id="ic-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor"/><rect x="7" y="8" width="5" height="16" rx="1.5"/><rect x="13.5" y="8" width="5" height="10" rx="1.5" opacity=".7"/><rect x="20" y="8" width="5" height="13" rx="1.5" opacity=".85"/></symbol>
 </svg>
 <noscript>O Quadro de Agentes precisa de JavaScript ligado.</noscript>
 
 <main id="acesso" class="acesso" hidden>
   <form id="form-acesso" class="painel">
-    <img src="/icone.svg" alt="" width="44" height="44">
+    <svg class="logo" aria-hidden="true"><use href="#ic-logo"/></svg>
     <h1 id="acesso-titulo"></h1>
     <p id="acesso-texto" class="suave"></p>
     <label class="so-setup">Código de instalação
@@ -34,19 +36,32 @@
 
 <div id="app" hidden>
   <header class="topo">
-    <a class="marca" href="#quadro/1"><img src="/icone.svg" alt="" width="28" height="28"><span>Quadro de Agentes</span></a>
+    <a class="marca" href="#quadro/1"><svg class="logo" aria-hidden="true"><use href="#ic-logo"/></svg><span>Quadro de Agentes</span></a>
     <div class="filtros" id="filtros">
       <input id="busca" type="search" placeholder="Buscar cards" aria-label="Buscar cards">
-      <button id="btn-filtros" class="so-estreito" type="button" aria-expanded="false">Filtros</button>
+      <button id="btn-filtros" type="button" aria-expanded="false">Filtros</button>
       <select id="filtro-resp" aria-label="Filtrar por responsável"></select>
       <select id="filtro-pai" aria-label="Filtrar por card principal" hidden></select>
     </div>
     <nav>
-      <button id="btn-arquivados" class="discreto" type="button">Arquivados</button>
+      <button id="btn-cores" class="discreto" type="button" popovertarget="cores">Cores</button>
       <a class="botao discreto" id="link-config" href="#config">Configurações</a>
       <button id="btn-novo" class="principal" type="button">Novo card</button>
     </nav>
   </header>
+  <div id="cores" class="cores" popover role="group" aria-label="Cores do quadro">
+    <fieldset><legend class="oculto">Paleta</legend>
+      <label><input type="radio" name="paleta" value="rosa"><span class="amostra rosa"></span>Rosa</label>
+      <label><input type="radio" name="paleta" value="azul"><span class="amostra azul"></span>Azul</label>
+      <label><input type="radio" name="paleta" value="lilas"><span class="amostra lilas"></span>Lilás</label>
+      <label><input type="radio" name="paleta" value="verde"><span class="amostra verde"></span>Verde</label>
+    </fieldset>
+    <fieldset><legend class="oculto">Modo</legend>
+      <label><input type="radio" name="modo" value="claro">Claro</label>
+      <label><input type="radio" name="modo" value="escuro">Escuro</label>
+      <label><input type="radio" name="modo" value="auto">Automático</label>
+    </fieldset>
+  </div>
   <p id="sem-rede" class="faixa" role="status" hidden>Sem contato com o quadro. Tentando de novo…</p>
   <p id="falha-aviso" class="faixa falha" role="status" hidden>Um aviso aos agentes não chegou. <a href="#config">Ver entregas</a></p>
 
@@ -184,7 +199,7 @@
 <dialog id="dlg-quadros" class="dlg-menor" aria-labelledby="quadros-titulo">
   <div class="dlg-topo"><strong id="quadros-titulo">Quadros</strong><button type="button" class="so-icone" data-fechar aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#ic-fechar"/></svg></button></div>
   <ul id="lista-quadros" class="entregas"></ul>
-  <div class="rodape so-estreito"><button type="button" id="btn-arquivados-2">Cards arquivados deste quadro</button></div>
+  <div class="rodape"><button type="button" id="btn-arquivados">Cards arquivados deste quadro</button></div>
   <form id="form-quadro" class="linha rodape">
     <label class="cresce">Novo sub-quadro <input name="name" required maxlength="60" autocomplete="off" placeholder="Ex.: Reforma"></label>
     <button class="principal">Criar quadro</button>

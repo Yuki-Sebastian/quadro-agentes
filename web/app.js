@@ -107,6 +107,16 @@ function entrar() {
   ciclo();
 }
 
+// ------------------------------------------------------------ cores (tema.js guarda e aplica)
+$('#cores').addEventListener('change', ev => window.tema?.trocar(ev.target.name, ev.target.value));
+$('#cores').addEventListener('beforetoggle', () => {
+  const r = $('#btn-cores').getBoundingClientRect(), s = $('#cores').style;
+  s.top = r.bottom + 8 + 'px';
+  const largura = Math.min(284, innerWidth - 32); // igual ao app.css; não deixa sair da tela em nenhum lado
+  s.right = Math.max(16, Math.min(innerWidth - r.right, innerWidth - 16 - largura)) + 'px';
+  for (const k of ['paleta', 'modo']) { const o = $(`#cores [name=${k}][value="${window.tema?.atual(k)}"]`); if (o) o.checked = true; }
+});
+
 // ------------------------------------------------------------ atualização
 let cicloEm;
 async function ciclo() {
@@ -527,7 +537,7 @@ $('#card-arquivar').addEventListener('click', tentar(async () => {
   $('#comentario').value = '';
   dlgCard.close();
   await atualizar();
-  recado('Card arquivado. Ele fica em Arquivados.');
+  recado('Card arquivado. Ele fica em Gerenciar quadros, Cards arquivados.');
 }));
 
 function podeFechar() {
@@ -572,7 +582,7 @@ async function desenharArquivados() {
     h('button', { type: 'button', onclick: tentar(async () => { await api('POST', `/cards/${c.id}/restore`); await desenharArquivados(); await atualizar(); recado(`Card restaurado em ${nomeColuna(c.column)}.`); }) }, 'Restaurar')))
     : [h('li', { class: 'suave' }, 'Nenhum card arquivado.')]));
 }
-for (const b of ['#btn-arquivados', '#btn-arquivados-2']) $(b).addEventListener('click', tentar(async () => { await desenharArquivados(); $('#dlg-quadros').close(); $('#dlg-arquivados').showModal(); }));
+$('#btn-arquivados').addEventListener('click', tentar(async () => { await desenharArquivados(); $('#dlg-quadros').close(); $('#dlg-arquivados').showModal(); }));
 
 // ------------------------------------------------------------ configurações
 const TIPOS = { 'card.ready': 'Card enviado', 'comment.created': 'Comentário', 'test.ping': 'Teste' };
@@ -592,7 +602,6 @@ const rota = tentar(async () => {
   $('#tela-quadro').hidden = config;
   $('#filtros').hidden = config;
   $('#btn-novo').hidden = config;
-  $('#btn-arquivados').hidden = config;
   $('#link-config').textContent = config ? 'Voltar ao quadro' : 'Configurações';
   $('#link-config').href = config ? '#quadro/' + est.board : '#config';
   $('#token-novo').hidden = true;
