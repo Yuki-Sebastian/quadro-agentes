@@ -58,7 +58,7 @@ A última linha evita um laço em que os agentes acordam a si mesmos.
 
 O segredo não aparece de novo depois de salvo.
 
-Depois de cada ação que avisa, a tela mostra **Aviso na fila** e só confirma quando o destino aceita. Se a entrega der erro, Configurações ganha um "!" até o aviso chegar. Aceito pelo destino não quer dizer que o agente já começou: isso aparece quando ele move o card ou comenta.
+Depois de cada ação que avisa, a tela mostra **Aviso na fila** e só confirma quando o destino aceita. Se a entrega der erro, aparece uma faixa vermelha no alto e um ponto vermelho em Configurações até o aviso chegar. Aceito pelo destino não quer dizer que o agente já começou: isso aparece quando ele move o card ou comenta.
 
 Instrução de exemplo para a rotina (troque o caminho pela pasta onde você instalou):
 

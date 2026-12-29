@@ -1043,6 +1043,7 @@ def _erro_rede(motivo):
 ARQUIVOS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/tema.js": ("tema.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/icone.svg": ("icone.svg", "image/svg+xml"),
 }

@@ -534,6 +534,9 @@ class Web(Base):
         self.assertNotRegex(pagina, r"<script(?! src=)|\son\w+=|https?://(?!\")")
         with open(os.path.join(RAIZ, "web", "app.js"), encoding="utf-8") as f:
             self.assertNotRegex(f.read(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(")
+        for arquivo in re.findall(r'(?:src|href)="(/?[\w.-]+\.\w+)"', pagina):
+            with self.subTest(arquivo=arquivo):
+                self.assertEqual(self.pedir("GET", "/" + arquivo.lstrip("/"))[0], 200, "tudo o que a página pede é servido")
         self.assertEqual(self.pedir("GET", "/../quadro.py")[0], 404)
         self.assertEqual(self.pedir("GET", "/data/quadro.db")[0], 404)
 
